@@ -132,6 +132,8 @@ The production stack runs on an Ubuntu 24.04 droplet: Docker Compose for the API
 and PostgreSQL, with Nginx on the host terminating TLS and proxying to the API on
 loopback. Nothing but Nginx is reachable from outside the host.
 
+### Updating the live instance
+
 ```bash
 git pull
 docker compose -f docker-compose.yml -f 05_Deployment/docker-compose.prod.yml build
@@ -145,11 +147,84 @@ production overlay runs uvicorn with `--proxy-headers` so the application sees
 the real caller behind Nginx — without it the per-IP limit on `/register` applies
 to every caller at once. Provisioning is recorded in `05_Deployment/provision.md`.
 
+### Installing on a fresh host
+
+Ten steps, in order. Each one is verifiable before the next is attempted.
+
+1. **Provision and harden.** Ubuntu 24.04. Follow `05_Deployment/provision.md`:
+   non-root sudo user, SSH key authentication only, root login and password
+   authentication disabled, UFW allowing 22/80/443 and nothing else. Postgres
+   port 5432 is deliberately not opened — the database is reachable only inside
+   the Docker network.
+2. **Install Docker Engine and the Compose plugin**, then add the deploy user to
+   the `docker` group and re-login.
+3. **Point DNS at the host.** An A record for the API hostname. Let's Encrypt
+   will not issue for a bare IP address, so this must resolve before step 6.
+4. **Clone the repository** and check out the commit you intend to run. Record
+   the hash; `/health` reports the version so the two can be compared later.
+5. **Create `.env` from `.env.example`.** Required: `POSTGRES_PASSWORD`,
+   `FINGERPRINT_SALT`, `TOKEN_SIGNING_SECRET`, `DASHBOARD_PASSWORD`,
+   `SAFE_BROWSING_API_KEY`. The dashboard **fails closed** — if the signing
+   secret or the dashboard password is unset, or the signing secret is still the
+   template placeholder, every dashboard route returns 503. That is intentional:
+   a deployment that forgot the password gets a dashboard that visibly does not
+   work rather than one quietly serving scan history to the internet.
+6. **Bring up Nginx with the bootstrap config** (`05_Deployment/nginx/bootstrap.conf`),
+   issue the certificate with certbot, then swap to
+   `05_Deployment/nginx/api.usephishlens.app.conf` — edited for your hostname —
+   and reload.
+7. **Start the stack.**
+   ```bash
+   docker compose -f docker-compose.yml -f 05_Deployment/docker-compose.prod.yml up -d --build
+   curl -sS https://<your-host>/health
+   ```
+   `/health` reports model and database separately. A single `ok` would let one
+   failure hide behind the other.
+8. **Seed a model version.** `/scan` has nothing to score with until one is
+   active, and exactly one may be active at a time:
+   ```bash
+   docker compose exec api python 03_Backend/db/seed/seed_model_version.py --variant full --activate
+   ```
+   The trained bundle is not in the repository (see **Data** below) and must be
+   copied to the host first.
+9. **Install the backup timers.** `05_Deployment/backup/README.md`. Nightly
+   `pg_dump` at 03:12 UTC with `Persistent=true`, plus a weekly restore test into
+   a throwaway database that checks tables, foreign keys, row counts and the
+   `scans × indicators` join. Run `restore_test.sh` once by hand and confirm
+   `RESTORE TEST PASSED` before relying on it.
+10. **Point the extension at the host.** One line in `04_Extension/config.js`;
+    `manifest.json` already lists both the deployed and local hosts, so no
+    manifest edit is needed.
+
+### Operating it
+
+| Task | How |
+|---|---|
+| Check health | `curl -sS https://<host>/health` — model and database reported separately |
+| Operator dashboard | `https://<host>/dashboard` — password gate, then an HMAC-signed session token that expires on its own |
+| Scan history / feedback queue | Dashboard, or the read endpoints in `03_Backend/app/routes/dashboard.py` |
+| Revoke one install | Set `revoked_at` on its `installs` row; every request from it then returns 401. No other install is affected |
+| Rate limits | 60 scans/min per install, 20 feedback/hour per install, 10 registrations/hour per source IP |
+| Restore a backup | `05_Deployment/backup/README.md`. `pg_restore --exit-on-error` throughout — a restore that logs errors and continues leaves a database that is partly right |
+| Rotate the Safe Browsing key | Server `.env` only. The extension never contacts Google and never holds the key |
+
+Known operational limits, recorded rather than implied: backups live on the
+droplet they protect, so they cover a bad migration or a dropped table, not loss
+of the host; the dumps are not encrypted at rest and do hold per-install tokens,
+with file permissions as the actual control; and nightly dumps mean up to 24
+hours of loss.
+
 ## Data
 
 Corpora are not committed. `01_Data/src/acquire_corpus.py` downloads them and
 `01_Data/src/normalize.py` converts them to a common record schema.
 See `01_Data/CORPUS.md` for sources, licences, and counts.
+
+The legitimate half of the corpus was rebuilt in WBS 1.6 from the author's own
+Gmail export and cannot be redistributed, so the final evaluation is not
+independently reproducible. Held-out results, the corpus-vintage counterfactual
+that motivated the rebuild, and the full ablation comparison are reported in
+`06_Deliverables/final_metrics.md`.
 
 ## Constraints carried from the approved proposal
 

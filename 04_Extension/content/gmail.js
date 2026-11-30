@@ -148,7 +148,45 @@
     );
   }
 
-  async function scan(container, host) {
+  /**
+   * WBS 4.1 - the first-run notice gate.
+   *
+   * Nothing is sent anywhere until the notice has been acknowledged at the
+   * current version. The check happens here, after the parser has confirmed
+   * there is a message to read but before any payload leaves the page, so the
+   * disclosure genuinely precedes the first disclosure rather than merely
+   * accompanying it.
+   *
+   * If the state cannot be read for a reason that is not terminal, scanning
+   * proceeds. The read is a local storage lookup through the guarded path; the
+   * only realistic failure is a severed context, which standDown() handles and
+   * which stops the scan anyway.
+   */
+  function gateOnNotice(host, proceed) {
+    send({ type: "NOTICE_STATE" }, (res, reason) => {
+      if (reason === "extension_reloaded") {
+        standDown(host.shadowRoot);
+        return;
+      }
+      if (!reason && res?.ok && res.acknowledged === false) {
+        PhishLensPanel.firstRun(host.shadowRoot, () => {
+          send({ type: "NOTICE_ACK" }, (ackRes, ackReason) => {
+            if (ackReason === "extension_reloaded") {
+              standDown(host.shadowRoot);
+              return;
+            }
+            // A failed write only means the notice is shown again next time,
+            // which is the safe direction to fail in.
+            proceed();
+          });
+        });
+        return;
+      }
+      proceed();
+    });
+  }
+
+  function scan(container, host) {
     const payload = PhishLensParse.extract(container);
 
     // An empty payload means the parser found nothing - almost always because
@@ -161,6 +199,10 @@
       return;
     }
 
+    gateOnNotice(host, () => sendScan(payload, host));
+  }
+
+  function sendScan(payload, host) {
     PhishLensPanel.loading(host.shadowRoot);
 
     const token = Symbol("scan");

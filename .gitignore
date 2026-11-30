@@ -49,3 +49,9 @@ make-env.ps1
 
 # --- Local-only study material: not part of the submission, never committed ---
 _private/
+
+# --- Working copies and generated bundles, not source ---
+Claude outputs/
+*_Tracker-1.xlsx
+00_Admin/tracker_backup_*.xlsx
+06_Deliverables/PhishLens_submission.zip

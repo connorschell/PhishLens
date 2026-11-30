@@ -83,14 +83,43 @@ is answered locally and is not sent again. A deployment that leaves
 `SAFE_BROWSING_API_KEY` blank makes no external call at all and loses only this
 one signal.
 
-**Consequence for the user-facing claim.** The first-run text below says the
-message is sent for scoring and not stored. It does not currently say that
-links may be sent to Google. If Safe Browsing is enabled in a deployment real
-people use, that sentence needs amending — a privacy claim that is true of the
-database but silent about an outbound third-party call is not honest enough.
+**Consequence for the user-facing claim.** A privacy claim that is true of the
+database but silent about an outbound third-party call is not honest enough, so
+the first-run notice names this disclosure explicitly. Closed 2026-11-30; see
+the section below.
 
 ## Where this is stated to the user
 
-The extension's first-run screen (WBS 4.1) says in one sentence that the open
-message is sent for scoring and is not stored. A privacy claim the user cannot
-read is not a privacy feature.
+A privacy claim the user cannot read is not a privacy feature. Everything on
+this page that affects a user is stated in the extension's first-run notice
+(WBS 4.1, `content/panel.js`), shown before any message is sent anywhere:
+
+1. **The message is sent to the PhishLens service.** Sender, subject and body
+   of the open message, over HTTPS, with quoted replies and signatures
+   stripped first.
+2. **It is not stored.** 43 measurements, the score and the explanation. No
+   column anywhere can hold a subject, a body or an address.
+3. **Links are checked against Google Safe Browsing.** Up to ten full web
+   addresses per message go to Google. Google receives those addresses; only a
+   hash of each is kept here.
+4. **Nothing is blocked, moved or deleted.**
+
+Point 3 is the one this document exists to make sure gets said.
+
+**The notice is versioned, and that is the mechanism rather than bookkeeping.**
+`NOTICE_VERSION` in `config.js` records what the user actually agreed to, and
+the acknowledgement stores that number rather than a boolean. Editing the text
+in place under people who already dismissed it would disclose nothing — they
+accepted the old wording and would never see the new. Bumping the version
+re-shows the notice. **Any future change that sends data somewhere new must
+bump it**, and that is the rule this paragraph exists to state. Version 2 is
+the first to carry point 3; version 1 predated WBS 3.5.
+
+The gate is enforced rather than assumed:
+`04_Extension/tests/first_run_notice_check.js` drives the content script
+against a stubbed page and asserts that no `SCAN` message reaches the worker on
+a first run until the notice is acknowledged, that an older acknowledged
+version counts as not acknowledged, and that a worker which does not answer the
+state query cannot deadlock the panel. The gate and the send live in different
+functions, so an early return added between them later would otherwise restore
+the old behaviour silently.

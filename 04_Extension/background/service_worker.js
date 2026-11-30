@@ -21,6 +21,8 @@ import {
   EXTENSION_VERSION,
   HOSTNAME_PENDING,
   INSTALL_ID_KEY,
+  NOTICE_KEY,
+  NOTICE_VERSION,
   REGISTER_BACKOFF_MS,
   SCAN_TIMEOUT_MS,
   TOKEN_KEY,
@@ -138,6 +140,25 @@ async function call(path, payload, { allowReregister = true } = {}) {
 }
 
 /**
+ * WBS 4.1 - first-run notice state.
+ *
+ * Kept in the worker rather than read from the content script so that every
+ * piece of extension storage is reached through one guarded path (WBS 4.6).
+ * The flag holds the version acknowledged, not a boolean: an older version
+ * means the user agreed to text that no longer describes what the extension
+ * does, which is the same as not having agreed.
+ */
+async function noticeState() {
+  const bag = await chrome.storage.local.get(NOTICE_KEY);
+  return { ok: true, acknowledged: bag[NOTICE_KEY] === NOTICE_VERSION };
+}
+
+async function acknowledgeNotice() {
+  await chrome.storage.local.set({ [NOTICE_KEY]: NOTICE_VERSION });
+  return { ok: true };
+}
+
+/**
  * Message router. WBS 4.2 fills SCAN's payload from the Gmail DOM and 4.4
  * sends FEEDBACK; this worker does not care which produced it.
  */
@@ -148,6 +169,14 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   }
   if (msg?.type === "FEEDBACK") {
     call("/feedback", msg.payload).then(sendResponse);
+    return true;
+  }
+  if (msg?.type === "NOTICE_STATE") {
+    noticeState().then(sendResponse);
+    return true;
+  }
+  if (msg?.type === "NOTICE_ACK") {
+    acknowledgeNotice().then(sendResponse);
     return true;
   }
   return false;

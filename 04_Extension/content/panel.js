@@ -89,6 +89,12 @@ var PhishLensPanel = (function () {
     .count { font: 10px ui-monospace, Consolas, monospace; color: #8b929a; margin-top: 4px; text-align: right; }
     .collapsed { display: flex; align-items: center; gap: 9px; padding: 10px 14px; }
     .collapsed .tier { margin: 0; }
+    .lst { margin: 10px 0 0; padding: 0; list-style: none; }
+    .lst li { position: relative; padding-left: 15px; margin-top: 7px;
+              font-size: 12.5px; line-height: 1.5; color: #5c636b; }
+    .lst li::before { content: ""; position: absolute; left: 3px; top: 8px;
+                      width: 4px; height: 4px; border-radius: 50%; background: #b4bac0; }
+    .lst li b { color: #1f2328; font-weight: 600; }
   `;
 
   const MARK = `<svg class="mark" viewBox="0 0 16 16" aria-hidden="true">
@@ -195,6 +201,58 @@ var PhishLensPanel = (function () {
     // this is the state most likely to be seen during a demo.
     return message(root, "Can’t check this message right now",
       "Judge it yourself: check the sender’s address, and don’t enter a password from a link in an email.");
+  }
+
+  /**
+   * WBS 4.1 - the first-run notice.
+   *
+   * Shown once, before the first message is ever sent anywhere, and again
+   * whenever NOTICE_VERSION moves. It states the two things a user cannot
+   * discover for themselves: that the message leaves the browser, and that
+   * links leave again to a third party.
+   *
+   * The Safe Browsing line is here because the panel's privacy claim was
+   * otherwise true of the database and silent about an outbound call to
+   * Google (WBS 3.5, 00_Admin/data-handling.md). A claim that is accurate
+   * about storage and quiet about disclosure is not honest enough.
+   *
+   * Every string is built with el(), so this is text in the shadow root like
+   * everything else - see rule 2 at the top of this file.
+   */
+  function firstRun(root, onAck) {
+    const p = shell(root);
+    header(p);
+    const pad = el("div", "pad");
+    pad.appendChild(el("p", "t", "Before PhishLens checks anything"));
+    pad.appendChild(el("p", "m",
+      "It reads the message you have open and scores it. Here is exactly what that involves."));
+
+    const list = el("ul", "lst");
+    const item = (lead, rest) => {
+      const li = document.createElement("li");
+      li.appendChild(el("b", null, lead));
+      li.appendChild(document.createTextNode(" " + rest));
+      list.appendChild(li);
+    };
+    item("The message is sent to the PhishLens service.",
+      "The sender, subject and body of the open message, over HTTPS. Quoted replies and signatures are stripped first.");
+    item("It is not stored.",
+      "The service keeps 43 measurements, the score and the explanation. There is no column anywhere that can hold a subject, a body or an address.");
+    item("Links are checked against Google Safe Browsing.",
+      "Up to ten full web addresses per message are sent to Google to find out whether a destination is known to be malicious. Google receives those addresses; only a hash of each is kept here.");
+    item("Nothing is blocked, moved or deleted.",
+      "PhishLens shows you a score and the reasons behind it. Every decision stays yours.");
+    pad.appendChild(list);
+
+    const go = el("button", null, "Got it - start checking");
+    go.style.marginTop = "13px";
+    go.addEventListener("click", () => {
+      go.disabled = true;
+      go.textContent = "starting...";
+      onAck();
+    });
+    pad.appendChild(go);
+    p.appendChild(pad);
   }
 
   // --------------------------------------------------------------- verdict --
@@ -341,5 +399,5 @@ var PhishLensPanel = (function () {
     p.appendChild(pad);
   }
 
-  return { loading, verdict, failure, message };
+  return { loading, verdict, failure, message, firstRun };
 })();

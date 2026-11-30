@@ -53,3 +53,15 @@ export const REGISTER_BACKOFF_MS = [2_000, 15_000, 60_000, 300_000];
 /** Scan requests are abandoned rather than queued: a verdict that arrives after
  *  the user has moved to another message is noise, not help. */
 export const SCAN_TIMEOUT_MS = 8_000;
+
+/**
+ * WBS 4.1 - the first-run notice, and the version the user agreed to.
+ *
+ * The version is the mechanism, not bookkeeping. A privacy notice that is
+ * edited in place under people who already dismissed it discloses nothing:
+ * they accepted the old text and will never see the new one. Bumping this
+ * re-shows the notice. Version 2 is the first to disclose that links are sent
+ * to Google Safe Browsing (WBS 3.5), which version 1 predated.
+ */
+export const NOTICE_KEY = "phishlens_notice_ack";
+export const NOTICE_VERSION = 2;
