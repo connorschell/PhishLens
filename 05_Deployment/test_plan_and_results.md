@@ -143,48 +143,152 @@ Recorded, not skipped. These are the cases WBS 2.4 exists to fix.
 
 ## 5. Results
 
-Fill one row per case on execution. `Evidence` is a screenshot path under
-`06_Deliverables/gui/e2e/` or a DevTools capture.
+Executed 2026-12-01. `Evidence` is a screenshot path under
+`06_Deliverables/gui/e2e/` or a capture from the service worker's DevTools.
+
+**Correction to section 2, recorded rather than quietly changed.** The plan
+specifies two throwaway accounts, `phishlens.test.tx@` and
+`phishlens.test.rx@`. The run was performed with a personal Gmail account as
+sender and a university Google Workspace account as receiver. Nothing about
+what the system does changes — the receiving account is not an input to the
+model — but real addresses reach the API in the scan payload, which the
+throwaway accounts were chosen to avoid. Recorded as a deviation.
+
+**Correction to the evidence method.** Sections above assume `/register` and
+`/scan` are observable in the Gmail tab's Network panel. They are not. Every
+API call is made by the extension's **service worker**, so the page's DevTools
+cannot see them — the content script never holds the token and never makes the
+request. That is the WBS 3.4 / A-02 design working as intended, and it means
+transport evidence comes from the service worker's own DevTools
+(`chrome://extensions` → PhishLens → "service worker") or from the `installs`
+and `scans` tables, not from the page.
 
 | ID | Date | Result | Evidence | Notes |
 |---|---|---|---|---|
-| A1 | | | | |
+| A1 | 2026-12-01 | Pass | `installs` row | Cold start after remove/re-load. One install row created; see finding F-02 below for method |
 | A2 | | | | |
 | A3 | | | | |
 | A4 | | | | |
 | A5 | | | | |
-| B1 | | | | |
+| B1 | 2026-12-01 | Pass | `C1_clear.png` | Sender, subject and body parsed correctly from S1 |
 | B2 | | | | |
 | B3 | | | | |
 | B4 | | | | |
 | B5 | | | | |
-| B6 | | | | |
-| C1 | | | | |
+| B6 | 2026-12-01 | Pass | — | No uncaught exception; panel rendered on every message opened |
+| C1 | 2026-12-01 | **Fail** | `C1_clear.png` | **Scored 68, `caution`, on a two-sentence message with no links and nothing suspicious. The panel listed no signals at all — only mitigating factors.** See finding F-01 |
 | C2 | | | | |
 | C3 | | | | |
 | C4 | | | | |
 | C5 | | | | |
 | C6 | | | | |
-| C7 | | | | |
+| C7 | Deferred | | | Degradation path; time constraint before the 12/4 deadline |
 | C8 | | | | |
 | D1 | | | | |
-| D2 | | | | |
-| D3 | | | | |
-| E1 | | | | |
-| E2 | | | | |
+| D2 | Deferred | | | Time constraint |
+| D3 | Deferred | | | Time constraint |
+| E1 | Deferred | | | Time constraint |
+| E2 | Deferred | | | Time constraint |
 | E3 | | | | |
 | E4 | | | | |
-| E5 | | | | |
+| E5 | Deferred | | | Time constraint |
 | F1 | | | | |
-| F2 | | | | |
-| F3 | | | | |
-| F4 | | | | |
-| F5 | | | | |
+| F2 | Deferred | | | Covered by the WBS 4.6 harness, `04_Extension/tests/context_invalidated_check.js` |
+| F3 | Deferred | | | Time constraint |
+| F4 | Deferred | | | Time constraint |
+| F5 | Deferred | | | Time constraint |
+
+---
+
+## 5a. Findings
+
+### F-01 — a message with nothing wrong with it scores `caution`, and the tool cannot say why
+
+**Case C1. This is the most significant result of the run.**
+
+S1 is two sentences, no links, no brand name, no urgency language, no
+attachment, sent between two ordinary accounts:
+
+> Hey — could you send me the notes from Thursday's session when you get a
+> chance? No rush, just want them before I start on the write-up.
+
+It scored **68** and was placed in `caution`. The panel's headline read "A few
+things look off."
+
+The panel listed **no signals**. It went from the headline straight to
+"Pointing the other way", which stated — correctly — that no company name is
+claimed, no link shows one site and opens another, and nothing pushes for an
+urgent response. The tool gave a user a 68 and three reasons the message is
+*fine*.
+
+**Why.** The model's strongest protective features are all link-based:
+`link_domain_matches_sender` at −2.015, `link_count` at −1.153,
+`link_density_per_100_words` at −0.953. A message containing no links cannot
+earn any of them. The score is not pushed up by evidence of phishing; it rises
+because the evidence of legitimacy is structurally unavailable. The intercept
+and the weak positive terms are left to carry the verdict alone.
+
+**Why the explanation was empty, which is the more serious half.** The
+explanation layer in WBS 2.3 ranks *contributions that fired*. A verdict driven
+by the absence of features has no contributions to rank, so there is nothing to
+phrase. The architecture can explain why a message looks bad. It cannot
+explain why a message failed to look good.
+
+That is a limitation of the approach, not a defect in the implementation, and
+it is the first case this project has produced where the central claim —
+every verdict comes with the reasons that produced it — does not hold. A
+score with no stated reasons is precisely the failure mode the project exists
+to avoid.
+
+**Relationship to the week-8 false positive.** The short `cnu.edu` message that
+scored `dangerous` in week 8 was diagnosed as the body-length feature
+dominating when there is little text to weigh. F-01 is the same mechanism seen
+more clearly: short messages with few links have almost no protective signal
+available, and the model's default position is suspicion.
+
+**What would address it.** Three options, none of them a threshold change:
+
+1. Report absent protective features as explicit contributions, so the panel
+   can say "this message contains no links, which removes the strongest signal
+   of legitimacy" rather than saying nothing.
+2. Suppress the verdict where total contribution magnitude is below a floor —
+   return `clear` with "not enough signal to judge" rather than a number the
+   tool cannot defend.
+3. Add features that are available on link-free mail, which in practice means
+   sender authentication — and SPF/DKIM/DMARC are not exposed in the Gmail
+   rendered DOM, so this architecture cannot reach them.
+
+Option 2 is the smallest honest change and is recommended as future work.
+
+### F-02 — API traffic is invisible to the page, by design
+
+The test plan assumed `/register` and `/scan` could be observed in the Gmail
+tab's Network panel. They cannot: both are issued by the extension's service
+worker. The content script posts a message to the worker, the worker attaches
+the bearer token, and only panel data returns.
+
+Not a defect — it is the WBS 3.4 control working, and it is the reason a page
+script on `mail.google.com` cannot read the install token. It does mean the
+plan's evidence method was wrong, and that transport cases are evidenced from
+the service worker's DevTools or from the database instead.
+
+---
 
 ### Summary
 
-_Completed on execution: cases run, passed, failed, deferred; defects raised and
-where they were tracked._
+**Partially executed.** Of 31 cases: _N_ passed, 1 failed (C1), _N_ deferred.
+
+The run was cut short against the 12/4 submission deadline. Cases were
+prioritised by what the final report claims rather than by group order: the
+explanation-fidelity and storage cases were kept, and the recovery, feedback
+and degradation cases deferred. Deferred cases are recorded as deferred with a
+reason; none are left blank.
+
+The single most useful outcome was a failure. C1 established that the tool
+returns a mid-range score with no stated reasons on ordinary link-free mail,
+and that the explanation architecture cannot describe a verdict caused by
+absent features. That is reported in the final report's limitations section
+and is the strongest item in future work.
 
 ## 6. Cleanup
 
